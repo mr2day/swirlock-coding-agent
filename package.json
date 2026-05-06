@@ -1,0 +1,146 @@
+{
+  "name": "swirlock-coding-agent",
+  "displayName": "Swirlock Coding Agent",
+  "description": "VS Code client for Swirlock Chat Orchestrator with workspace-aware agent UI.",
+  "version": "0.0.1",
+  "publisher": "mr2day",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mr2day/swirlock-coding-agent.git"
+  },
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "swirlock",
+    "coding-agent",
+    "chat",
+    "rag"
+  ],
+  "activationEvents": [
+    "onView:swirlockCodingAgent.chatView",
+    "onCommand:swirlockCodingAgent.openView",
+    "onCommand:swirlockCodingAgent.stop",
+    "onCommand:swirlockCodingAgent.toggleBypassPermissions"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "swirlockCodingAgent.openView",
+        "title": "Swirlock Coding Agent: Open"
+      },
+      {
+        "command": "swirlockCodingAgent.stop",
+        "title": "Swirlock Coding Agent: Stop Current Turn",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "swirlockCodingAgent.toggleBypassPermissions",
+        "title": "Swirlock Coding Agent: Toggle Bypass Permissions"
+      }
+    ],
+    "configuration": {
+      "title": "Swirlock Coding Agent",
+      "properties": {
+        "swirlockCodingAgent.orchestratorBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:3200",
+          "description": "Base HTTP URL for Swirlock Chat Orchestrator."
+        },
+        "swirlockCodingAgent.bearerToken": {
+          "type": "string",
+          "default": "dev-token-change-me",
+          "description": "Bearer token used for Swirlock Chat Orchestrator HTTP and WebSocket auth."
+        },
+        "swirlockCodingAgent.userId": {
+          "type": "string",
+          "default": "dev-user",
+          "description": "Participant user ID sent to Swirlock Chat Orchestrator."
+        },
+        "swirlockCodingAgent.displayName": {
+          "type": "string",
+          "default": "Dev User",
+          "description": "Participant display name sent to Swirlock Chat Orchestrator."
+        },
+        "swirlockCodingAgent.appId": {
+          "type": "string",
+          "default": "swirlock-coding-agent",
+          "description": "Client app ID sent when creating Chat Orchestrator sessions."
+        },
+        "swirlockCodingAgent.personaId": {
+          "type": "string",
+          "default": "coding-agent",
+          "description": "Optional persona ID sent when creating Chat Orchestrator sessions."
+        },
+        "swirlockCodingAgent.requestTimeoutMs": {
+          "type": "number",
+          "default": 120000,
+          "minimum": 1000,
+          "description": "Timeout budget in milliseconds sent in Swirlock requestContext."
+        },
+        "swirlockCodingAgent.includeDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask the orchestrator to include diagnostics on done events."
+        },
+        "swirlockCodingAgent.thinking": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask the orchestrator to stream model thinking events."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "swirlockCodingAgent",
+          "title": "Swirlock",
+          "icon": "resources/swirlock.svg"
+        }
+      ]
+    },
+    "views": {
+      "swirlockCodingAgent": [
+        {
+          "id": "swirlockCodingAgent.chatView",
+          "name": "Coding Agent",
+          "type": "webview",
+          "icon": "resources/swirlock.svg",
+          "contextualTitle": "Swirlock Coding Agent"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "swirlockCodingAgent.stop",
+          "when": "view == swirlockCodingAgent.chatView && swirlockCodingAgent.streaming",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package:vsix": "vsce package",
+    "install:vsix": "npm run package:vsix && code --install-extension swirlock-coding-agent-0.0.1.vsix --force"
+  },
+  "dependencies": {
+    "@vscode/codicons": "^0.0.39",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.95.0",
+    "@types/ws": "^8.18.1",
+    "@vscode/vsce": "^3.6.0",
+    "typescript": "^5.9.3"
+  }
+}
