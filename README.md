@@ -1,68 +1,22 @@
 # Swirlock Coding Agent
 
-VS Code extension frontend for `swirlock-chat-orchestrator`.
+VS Code client for the Swirlock Chat Orchestrator.
 
-The package format is **VSIX**. Build one with:
+The extension now uses one persistent WebSocket to the orchestrator:
+
+```text
+WS /v4/chat
+```
+
+It sends `session.create` and `turn.submit` messages on the same socket and
+receives `turn.*` stream events with the shared v4 envelope. It does not use
+REST APIs.
+
+## Development
 
 ```powershell
 npm install
-npm run package:vsix
+npm run compile
 ```
 
-Install it with:
-
-```powershell
-code --install-extension swirlock-coding-agent-0.0.1.vsix --force
-```
-
-## What It Does
-
-- Creates Swirlock Chat Orchestrator sessions through `POST /v2/chat/sessions`.
-- Sends each user turn through `WS /v2/chat/sessions/{sessionId}/turns/stream`.
-- Displays `retrieval`, `thinking`, and answer `chunk` events live.
-- Accepts pasted screenshots in the textarea with `Ctrl+V`, shows thumbnails,
-  and sends them to the orchestrator as `imageBase64` parts.
-- Provides a stop button that closes the active WebSocket turn.
-- Provides a bypass-permissions toggle for workspace operations.
-
-## VS Code Placement
-
-The extension contributes a View Container to the VS Code Activity Bar. That is
-the same extension surface used for many agent/chat icons. VS Code currently
-does not let an extension force a view directly into the Secondary Sidebar by
-default; users can drag the Swirlock view from the Activity Bar/sidebar into the
-right Secondary Sidebar.
-
-## Local Defaults
-
-The defaults match the current local orchestrator:
-
-- Orchestrator: `http://127.0.0.1:3200`
-- Bearer token: `dev-token-change-me`
-- User ID: `dev-user`
-
-These can be changed under VS Code settings with the `swirlockCodingAgent.*`
-keys.
-
-## Pasted Images
-
-Pasted images arrive in the webview as data URLs. The extension sends those
-payloads directly to Chat Orchestrator as `imageBase64` image parts. This is a
-client-ingress shortcut for screenshots and other images that do not yet have
-durable media storage.
-
-For long-term cross-device operation, add durable media upload/storage to the
-orchestrator and send `imageId` once the image is stored.
-
-## Workspace Capabilities
-
-VS Code extensions can read and write workspace files through `vscode.workspace.fs`,
-save documents through the editor APIs, and run shell/git operations from the
-extension host or integrated terminal. A separate MCP server is not necessary
-for in-workspace access inside VS Code.
-
-The current v3 orchestrator stream has no formal tool-call/result messages, so
-this repository includes the extension-side permission and workspace operation
-foundation but does not invent a private wire protocol. For a future generic
-desktop agent, or for orchestrator-driven file edits independent of VS Code, an
-MCP server or explicit Swirlock tool-call contract should be added.
+Configuration is exposed under the `swirlockCodingAgent.*` VS Code settings.

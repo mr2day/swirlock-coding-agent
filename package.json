@@ -50,12 +50,12 @@
         "swirlockCodingAgent.orchestratorBaseUrl": {
           "type": "string",
           "default": "http://127.0.0.1:3200",
-          "description": "Base HTTP URL for Swirlock Chat Orchestrator."
+          "description": "Base URL used to derive the Swirlock Chat Orchestrator WebSocket."
         },
         "swirlockCodingAgent.bearerToken": {
           "type": "string",
           "default": "dev-token-change-me",
-          "description": "Bearer token used for Swirlock Chat Orchestrator HTTP and WebSocket auth."
+          "description": "Bearer token used for the Swirlock Chat Orchestrator WebSocket upgrade."
         },
         "swirlockCodingAgent.userId": {
           "type": "string",

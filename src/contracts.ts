@@ -54,9 +54,12 @@ export interface SubmitTurnRequest {
 }
 
 export interface SubmitTurnStreamMessage {
-  type: 'submit_turn';
+  type: 'turn.submit';
   correlationId: string;
-  request: SubmitTurnRequest;
+  payload: {
+    sessionId: string;
+    request: SubmitTurnRequest;
+  };
 }
 
 export interface ApiMeta {
@@ -81,11 +84,15 @@ export type RetrievalStreamEvent = {
 };
 
 export type ChatStreamEvent =
-  | { type: 'accepted'; meta: ApiMeta }
   | {
-      type: 'queued';
-      meta: ApiMeta;
-      data: {
+      type: 'turn.accepted' | 'turn.classifying' | 'turn.started';
+      correlationId: string;
+      payload: Record<string, never>;
+    }
+  | {
+      type: 'turn.queued';
+      correlationId: string;
+      payload: {
         position: number;
         requestsAhead: number;
         queueDepth: number;
@@ -96,14 +103,17 @@ export type ChatStreamEvent =
         estimatedStartAt?: string;
       };
     }
-  | { type: 'started'; meta: ApiMeta }
-  | { type: 'retrieval'; meta: ApiMeta; data: RetrievalStreamEvent }
-  | { type: 'thinking'; meta: ApiMeta; data: { text: string } }
-  | { type: 'chunk'; meta: ApiMeta; data: { text: string } }
   | {
-      type: 'done';
-      meta: ApiMeta;
-      data: {
+      type: 'turn.retrieval';
+      correlationId: string;
+      payload: { event: RetrievalStreamEvent };
+    }
+  | { type: 'turn.thinking'; correlationId: string; payload: { text: string } }
+  | { type: 'turn.chunk'; correlationId: string; payload: { text: string } }
+  | {
+      type: 'turn.done';
+      correlationId: string;
+      payload: {
         sessionId: string;
         turnId: string;
         assistantMessage: {
@@ -124,7 +134,7 @@ export type ChatStreamEvent =
         };
       };
     }
-  | { type: 'error'; meta: ApiMeta; error: ErrorBody };
+  | { type: 'error'; correlationId: string; error: ErrorBody };
 
 export interface ErrorEnvelope {
   error: ErrorBody;

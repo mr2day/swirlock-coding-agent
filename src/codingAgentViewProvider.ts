@@ -722,31 +722,32 @@ export class CodingAgentViewProvider implements vscode.WebviewViewProvider {
     function renderStreamEvent(event) {
       if (!state.currentTurn) return;
       switch (event.type) {
-        case 'accepted':
-          setStatus('Accepted');
+        case 'turn.accepted':
+        case 'turn.classifying':
+          setStatus('Classifying');
           break;
-        case 'retrieval':
-          appendLine(state.currentTurn.search, formatRetrieval(event.data));
+        case 'turn.retrieval':
+          appendLine(state.currentTurn.search, formatRetrieval(event.payload.event));
           setStatus('Searching');
           break;
-        case 'queued':
-          setStatus('Queue ' + event.data.position + ' / depth ' + event.data.queueDepth);
+        case 'turn.queued':
+          setStatus('Queue ' + event.payload.position + ' / depth ' + event.payload.queueDepth);
           break;
-        case 'started':
+        case 'turn.started':
           setStatus('Answering');
           break;
-        case 'thinking':
-          appendText(state.currentTurn.thinking, event.data.text);
+        case 'turn.thinking':
+          appendText(state.currentTurn.thinking, event.payload.text);
           setStatus('Thinking');
           break;
-        case 'chunk':
-          appendText(state.currentTurn.answer, event.data.text);
+        case 'turn.chunk':
+          appendText(state.currentTurn.answer, event.payload.text);
           setStatus('Streaming');
           break;
-        case 'done':
-          state.currentTurn.answer.textContent = event.data.assistantMessage.content;
-          renderCitations(event.data.citations || []);
-          setStatus(event.data.finishReason);
+        case 'turn.done':
+          state.currentTurn.answer.textContent = event.payload.assistantMessage.content;
+          renderCitations(event.payload.citations || []);
+          setStatus(event.payload.finishReason);
           break;
         case 'error':
           renderError(event.error.message + ' (' + event.error.code + ')');

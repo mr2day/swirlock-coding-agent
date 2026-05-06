@@ -3,7 +3,7 @@ import type {
   ChatStreamEvent,
   CreateSessionRequest,
   CreateSessionResponse,
-  ErrorEnvelope,
+  ErrorBody,
   InputPart,
   RequestContext,
   SubmitTurnRequest,
@@ -31,14 +31,42 @@ export interface StreamTurnOptions {
   onEvent: (event: ChatStreamEvent) => void;
 }
 
+interface V4Envelope<TPayload = unknown> {
+  type: string;
+  correlationId: string;
+  payload?: TPayload;
+  error?: ErrorBody;
+}
+
+interface PendingRequest {
+  successType: string;
+  resolve: (payload: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface ActiveTurn {
+  correlationId: string;
+  onEvent: (event: ChatStreamEvent) => void;
+  resolve: () => void;
+  reject: (error: Error) => void;
+  abortSignal: AbortSignal;
+  onAbort: () => void;
+}
+
 export class OrchestratorClient {
+  private ws?: WebSocket;
+  private connecting?: Promise<WebSocket>;
+  private readonly pending = new Map<string, PendingRequest>();
+  private activeTurn?: ActiveTurn;
+
   constructor(
     private readonly cfg: AgentConfig,
     private readonly clientVersion: string,
   ) {}
 
   async createSession(correlationId: string): Promise<string> {
-    const body: CreateSessionRequest = {
+    const request: CreateSessionRequest = {
       requestContext: this.requestContext(),
       participant: {
         userId: this.cfg.userId,
@@ -54,126 +82,192 @@ export class OrchestratorClient {
       },
     };
 
-    const response = await fetch(
-      `${this.cfg.orchestratorBaseUrl}/v2/chat/sessions`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.cfg.bearerToken}`,
-          'Content-Type': 'application/json',
-          'x-correlation-id': correlationId,
-          'x-idempotency-key': randomId(),
-        },
-        body: JSON.stringify(body),
-      },
+    const payload = await this.requestResponse<CreateSessionResponse['data']>(
+      'session.create',
+      'session.created',
+      correlationId,
+      { request },
     );
 
-    const parsed = (await safeJson(response)) as
-      | CreateSessionResponse
-      | ErrorEnvelope
-      | undefined;
-
-    if (!response.ok) {
-      const err = parsed && 'error' in parsed ? parsed.error : undefined;
-      throw new OrchestratorError(
-        err?.message ?? `Create session failed with HTTP ${response.status}`,
-        err?.code,
-        err?.retryable,
-      );
-    }
-
-    if (!parsed || !('data' in parsed) || !parsed.data.sessionId) {
+    if (!payload.sessionId) {
       throw new OrchestratorError('Create session response did not include sessionId');
     }
 
-    return parsed.data.sessionId;
+    return payload.sessionId;
   }
 
   async streamTurn(options: StreamTurnOptions): Promise<void> {
-    const wsUrl = this.buildStreamUrl(options.sessionId);
+    if (this.activeTurn) {
+      throw new OrchestratorError('A turn is already active', 'conflict', false);
+    }
+
     const submit: SubmitTurnStreamMessage = {
-      type: 'submit_turn',
+      type: 'turn.submit',
       correlationId: options.correlationId,
-      request: this.submitTurnRequest(options.clientTurnId, options.parts),
+      payload: {
+        sessionId: options.sessionId,
+        request: this.submitTurnRequest(options.clientTurnId, options.parts),
+      },
     };
 
     await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      let aborted = options.abortSignal.aborted;
-      const ws = new WebSocket(wsUrl, {
+      const onAbort = (): void => {
+        this.send({ type: 'cancel', correlationId: options.correlationId });
+        this.finishActiveTurn(
+          new OrchestratorError('Turn stopped by user', 'client_stopped', false),
+        );
+      };
+
+      this.activeTurn = {
+        correlationId: options.correlationId,
+        onEvent: options.onEvent,
+        resolve,
+        reject,
+        abortSignal: options.abortSignal,
+        onAbort,
+      };
+      options.abortSignal.addEventListener('abort', onAbort, { once: true });
+
+      this.send(submit);
+    });
+  }
+
+  private requestResponse<TPayload>(
+    type: string,
+    successType: string,
+    correlationId: string,
+    payload: Record<string, unknown>,
+  ): Promise<TPayload> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(correlationId);
+        reject(new OrchestratorError(`${type} timed out`, 'timeout', true));
+      }, this.cfg.requestTimeoutMs);
+
+      this.pending.set(correlationId, {
+        successType,
+        resolve: (value) => resolve(value as TPayload),
+        reject,
+        timer,
+      });
+
+      this.send({ type, correlationId, payload });
+    });
+  }
+
+  private async socket(): Promise<WebSocket> {
+    if (this.ws?.readyState === WebSocket.OPEN) return this.ws;
+    if (this.connecting) return this.connecting;
+
+    this.connecting = new Promise<WebSocket>((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl(), {
         headers: {
-          'x-correlation-id': options.correlationId,
+          Authorization: `Bearer ${this.cfg.bearerToken}`,
         },
       });
 
-      const settle = (fn: () => void): void => {
-        if (settled) return;
-        settled = true;
-        options.abortSignal.removeEventListener('abort', onAbort);
-        fn();
-      };
-
-      const fail = (err: Error): void => {
-        settle(() => {
-          tryClose(ws);
-          reject(err);
-        });
-      };
-
-      const onAbort = (): void => {
-        aborted = true;
-        fail(new OrchestratorError('Turn stopped by user', 'client_stopped', false));
-      };
-
-      options.abortSignal.addEventListener('abort', onAbort, { once: true });
-
       ws.on('open', () => {
-        ws.send(JSON.stringify(submit));
+        this.ws = ws;
+        resolve(ws);
       });
 
       ws.on('message', (raw) => {
-        let event: ChatStreamEvent;
-        try {
-          event = JSON.parse(rawToString(raw)) as ChatStreamEvent;
-        } catch {
-          fail(new OrchestratorError('Orchestrator sent invalid JSON'));
-          return;
-        }
-
-        if (event.type === 'error') {
-          fail(
-            new OrchestratorError(
-              event.error.message,
-              event.error.code,
-              event.error.retryable,
-            ),
-          );
-          return;
-        }
-
-        options.onEvent(event);
-
-        if (event.type === 'done') {
-          settle(() => {
-            tryClose(ws);
-            resolve();
-          });
-        }
+        this.handleMessage(raw);
       });
 
       ws.on('error', (err) => {
-        fail(new OrchestratorError(err.message));
+        reject(err);
+        this.failAll(new OrchestratorError(err.message));
       });
 
       ws.on('close', () => {
-        if (settled) return;
-        if (aborted) {
-          fail(new OrchestratorError('Turn stopped by user', 'client_stopped', false));
-          return;
-        }
-        fail(new OrchestratorError('Orchestrator WebSocket closed before done'));
+        if (this.ws === ws) this.ws = undefined;
+        this.failAll(
+          new OrchestratorError('Orchestrator WebSocket closed', 'transport_error', true),
+        );
       });
+    }).finally(() => {
+      this.connecting = undefined;
     });
+
+    return this.connecting;
+  }
+
+  private send(envelope: V4Envelope): void {
+    void this.socket()
+      .then((ws) => {
+        ws.send(JSON.stringify(envelope));
+      })
+      .catch((error) => {
+        this.failAll(error instanceof Error ? error : new Error(String(error)));
+      });
+  }
+
+  private handleMessage(raw: WebSocket.RawData): void {
+    let envelope: V4Envelope;
+    try {
+      envelope = JSON.parse(rawToString(raw)) as V4Envelope;
+    } catch {
+      this.failAll(new OrchestratorError('Orchestrator sent invalid JSON'));
+      return;
+    }
+
+    const pending = this.pending.get(envelope.correlationId);
+    if (pending) {
+      if (envelope.type === 'error') {
+        clearTimeout(pending.timer);
+        this.pending.delete(envelope.correlationId);
+        pending.reject(this.errorFromEnvelope(envelope));
+        return;
+      }
+      if (envelope.type === pending.successType) {
+        clearTimeout(pending.timer);
+        this.pending.delete(envelope.correlationId);
+        pending.resolve(envelope.payload);
+        return;
+      }
+    }
+
+    const active = this.activeTurn;
+    if (!active || active.correlationId !== envelope.correlationId) return;
+
+    if (envelope.type === 'error') {
+      this.finishActiveTurn(this.errorFromEnvelope(envelope));
+      return;
+    }
+
+    const event = envelope as ChatStreamEvent;
+    active.onEvent(event);
+
+    if (event.type === 'turn.done') {
+      this.finishActiveTurn();
+    }
+  }
+
+  private finishActiveTurn(error?: Error): void {
+    const active = this.activeTurn;
+    if (!active) return;
+    this.activeTurn = undefined;
+    active.abortSignal.removeEventListener('abort', active.onAbort);
+    if (error) active.reject(error);
+    else active.resolve();
+  }
+
+  private failAll(error: Error): void {
+    for (const [correlationId, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      this.pending.delete(correlationId);
+      pending.reject(error);
+    }
+    this.finishActiveTurn(error);
+  }
+
+  private errorFromEnvelope(envelope: V4Envelope): OrchestratorError {
+    return new OrchestratorError(
+      envelope.error?.message ?? 'Orchestrator request failed',
+      envelope.error?.code,
+      envelope.error?.retryable,
+    );
   }
 
   private requestContext(): RequestContext {
@@ -185,7 +279,10 @@ export class OrchestratorClient {
     };
   }
 
-  private submitTurnRequest(clientTurnId: string, parts: InputPart[]): SubmitTurnRequest {
+  private submitTurnRequest(
+    clientTurnId: string,
+    parts: InputPart[],
+  ): SubmitTurnRequest {
     return {
       requestContext: this.requestContext(),
       clientTurnId,
@@ -200,22 +297,12 @@ export class OrchestratorClient {
     };
   }
 
-  private buildStreamUrl(sessionId: string): string {
+  private wsUrl(): string {
     const url = new URL(this.cfg.orchestratorBaseUrl);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.pathname = `/v2/chat/sessions/${encodeURIComponent(sessionId)}/turns/stream`;
+    url.pathname = '/v4/chat';
     url.searchParams.set('token', this.cfg.bearerToken);
     return url.toString();
-  }
-}
-
-async function safeJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text) return undefined;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
   }
 }
 
@@ -224,18 +311,4 @@ function rawToString(raw: WebSocket.RawData): string {
   if (Buffer.isBuffer(raw)) return raw.toString('utf8');
   if (Array.isArray(raw)) return Buffer.concat(raw).toString('utf8');
   return Buffer.from(raw).toString('utf8');
-}
-
-function tryClose(ws: WebSocket): void {
-  try {
-    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-      ws.close();
-    }
-  } catch {
-    // Ignore close failures.
-  }
-}
-
-function randomId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 }
