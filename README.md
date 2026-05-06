@@ -21,7 +21,7 @@ code --install-extension swirlock-coding-agent-0.0.1.vsix --force
 - Sends each user turn through `WS /v2/chat/sessions/{sessionId}/turns/stream`.
 - Displays `retrieval`, `thinking`, and answer `chunk` events live.
 - Accepts pasted screenshots in the textarea with `Ctrl+V`, shows thumbnails,
-  and sends them to the orchestrator as image URL parts.
+  and sends them to the orchestrator as `imageBase64` parts.
 - Provides a stop button that closes the active WebSocket turn.
 - Provides a bypass-permissions toggle for workspace operations.
 
@@ -44,16 +44,15 @@ The defaults match the current local orchestrator:
 These can be changed under VS Code settings with the `swirlockCodingAgent.*`
 keys.
 
-## Image Bridge
+## Pasted Images
 
-The v3 orchestrator contract currently accepts image inputs as `imageUrl` or
-`imageId`, and the current orchestrator implementation rejects `imageId`. This
-extension therefore starts a loopback HTTP media bridge and sends pasted images
-as temporary `http://127.0.0.1:<port>/images/<id>` URLs.
+Pasted images arrive in the webview as data URLs. The extension sends those
+payloads directly to Chat Orchestrator as `imageBase64` image parts. This is a
+client-ingress shortcut for screenshots and other images that do not yet have
+durable media storage.
 
-This works for local Swirlock services. If the orchestrator or model host runs
-on another machine, add real media upload/storage to the orchestrator contract
-instead of relying on this local bridge.
+For long-term cross-device operation, add durable media upload/storage to the
+orchestrator and send `imageId` once the image is stored.
 
 ## Workspace Capabilities
 

@@ -2,7 +2,6 @@ import { randomUUID } from 'crypto';
 import * as vscode from 'vscode';
 import { readAgentConfig } from './config';
 import type { ChatStreamEvent, InputPart } from './contracts';
-import { LocalMediaServer } from './mediaServer';
 import { OrchestratorClient, OrchestratorError } from './orchestratorClient';
 import { PermissionManager } from './permissions';
 import type { WorkspaceTools } from './workspaceTools';
@@ -30,7 +29,6 @@ export class CodingAgentViewProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly context: vscode.ExtensionContext,
-    private readonly mediaServer: LocalMediaServer,
     private readonly permissions: PermissionManager,
     private readonly workspaceTools: WorkspaceTools,
   ) {
@@ -110,10 +108,9 @@ export class CodingAgentViewProvider implements vscode.WebviewViewProvider {
     const parts: InputPart[] = [{ type: 'text', text: trimmed }];
 
     for (const image of images) {
-      const imageUrl = await this.mediaServer.addDataUrl(image.dataUrl, image.mimeType);
       parts.push({
         type: 'image',
-        imageUrl,
+        imageBase64: image.dataUrl,
         mimeType: image.mimeType,
       });
     }

@@ -1,6 +1,11 @@
 export type InputPart =
   | { type: 'text'; text: string }
-  | { type: 'image'; imageUrl: string; mimeType?: string };
+  | {
+      type: 'image';
+      imageUrl?: string;
+      imageBase64?: string;
+      mimeType?: string;
+    };
 
 export interface RequestContext {
   callerService: string;

@@ -127,7 +127,8 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
+    "clean": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\"",
+    "compile": "npm run clean && tsc -p ./",
     "watch": "tsc -watch -p ./",
     "package:vsix": "vsce package",
     "install:vsix": "npm run package:vsix && code --install-extension swirlock-coding-agent-0.0.1.vsix --force"

@@ -39,9 +39,9 @@ supports abort signals.
 
 ## Images
 
-Pasted images arrive in the webview as data URLs. The extension host stores
-them in memory and exposes them through a loopback HTTP server because the
-current orchestrator implementation accepts only `imageUrl`.
+Pasted images arrive in the webview as data URLs. The extension sends them to
+Chat Orchestrator as `imageBase64` input parts. The orchestrator forwards those
+parts to the configured Model Host for final-answer inference.
 
 ## Permissions And Tools
 
